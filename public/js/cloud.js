@@ -155,28 +155,53 @@
     return filtered;
   }
 
+  function parseTimestampMs(ts) {
+    if (typeof ts === 'number') {
+      return Number.isFinite(ts) ? ts : 0;
+    }
+    if (!ts || typeof ts !== 'string') return 0;
+    const parsed = Date.parse(ts);
+    return Number.isFinite(parsed) ? parsed : 0;
+  }
+
   function mergePlansByUpdatedAt(localPlans, remotePlans, pendingOps) {
     const pendingPlanMap = {};
     (pendingOps || []).forEach(function (op) {
-      if (op.entity === 'plan') pendingPlanMap[op.id] = op;
+      if (op && op.entity === 'plan' && op.id) pendingPlanMap[op.id] = op;
     });
 
     const localById = {};
     (localPlans || []).forEach(function (p) {
-      localById[p.id] = p;
+      if (p && p.id) localById[p.id] = p;
     });
 
     const merged = [];
     const seen = {};
 
     (remotePlans || []).forEach(function (rp) {
+      if (!rp || !rp.id) return;
       const pending = pendingPlanMap[rp.id];
+      const remoteMs = parseTimestampMs(rp.updatedAt);
+
       if (pending && pending.action === 'delete') {
+        const queuedMs = parseTimestampMs(pending.queuedAt);
+        // Honor pending delete unless remote was explicitly edited AFTER the delete was queued
+        if (remoteMs > queuedMs) {
+          merged.push(rp);
+        }
         seen[rp.id] = true;
         return;
       }
+
       if (pending && pending.action === 'upsert' && localById[rp.id]) {
-        merged.push(localById[rp.id]);
+        const localPlan = localById[rp.id];
+        const localMs = parseTimestampMs(localPlan.updatedAt);
+        // Keep the newer version; on equal timestamps, prefer local pending edit
+        if (localMs >= remoteMs) {
+          merged.push(localPlan);
+        } else {
+          merged.push(rp);
+        }
       } else {
         merged.push(rp);
       }
@@ -288,31 +313,67 @@
     if (res.error) throw new Error(res.error.message);
   }
 
-  async function pushFullSnapshot(categories, plans, userId, replaceRemote) {
-    const sb = getClient();
-    if (!sb || !userId) throw new Error('未登录云端账号');
-
-    if (replaceRemote) {
-      const delP = await sb.from('plans').delete().eq('user_id', userId);
-      if (delP.error) throw new Error(delP.error.message);
-      const delC = await sb.from('plan_categories').delete().eq('user_id', userId);
-      if (delC.error) throw new Error(delC.error.message);
+  async function pruneStaleRemoteRows(sb, tableName, userId, keepIds) {
+    if (keepIds.length === 0) {
+      const clearRes = await sb.from(tableName).delete().eq('user_id', userId);
+      if (clearRes.error) {
+        throw new Error('清空远端旧数据失败（' + tableName + '）：' + clearRes.error.message);
+      }
+      return;
     }
 
-    if (Array.isArray(categories) && categories.length > 0) {
-      const catRows = categories.map(function (c, idx) {
+    const existingRes = await sb.from(tableName).select('id').eq('user_id', userId);
+    if (existingRes.error) {
+      throw new Error('查询远端现有记录失败（' + tableName + '）：' + existingRes.error.message);
+    }
+
+    const keepSet = {};
+    for (let i = 0; i < keepIds.length; i++) {
+      keepSet[keepIds[i]] = true;
+    }
+
+    const staleIds = (existingRes.data || [])
+      .map(function (row) { return row && row.id; })
+      .filter(function (id) { return Boolean(id) && !keepSet[id]; });
+
+    if (staleIds.length > 0) {
+      const delRes = await sb.from(tableName).delete().eq('user_id', userId).in('id', staleIds);
+      if (delRes.error) {
+        throw new Error('清理远端多余旧记录失败（' + tableName + '）：' + delRes.error.message);
+      }
+    }
+  }
+
+  async function pushFullSnapshot(categories, plans, userId, replaceRemote, clientOverride) {
+    const sb = clientOverride || getClient();
+    if (!sb || !userId) throw new Error('未登录云端账号');
+
+    const safeCategories = Array.isArray(categories) ? categories : [];
+    const safePlans = Array.isArray(plans) ? plans : [];
+
+    // Step A: Upsert incoming snapshot first so an interrupted network never leaves remote empty
+    if (safeCategories.length > 0) {
+      const catRows = safeCategories.map(function (c, idx) {
         return categoryToRow(c, idx, userId);
       });
       const cRes = await sb.from('plan_categories').upsert(catRows, { onConflict: 'user_id,id' });
-      if (cRes.error) throw new Error(cRes.error.message);
+      if (cRes.error) throw new Error('上传分类快照失败：' + cRes.error.message);
     }
 
-    if (Array.isArray(plans) && plans.length > 0) {
-      const planRows = plans.map(function (p) {
+    if (safePlans.length > 0) {
+      const planRows = safePlans.map(function (p) {
         return planToRow(p, userId);
       });
       const pRes = await sb.from('plans').upsert(planRows, { onConflict: 'user_id,id' });
-      if (pRes.error) throw new Error(pRes.error.message);
+      if (pRes.error) throw new Error('上传计划快照失败：' + pRes.error.message);
+    }
+
+    // Step B: When replacing remote, only prune stale IDs absent from the newly written snapshot
+    if (replaceRemote) {
+      const keepPlanIds = safePlans.map(function (p) { return p.id; });
+      const keepCatIds = safeCategories.map(function (c) { return c.id; });
+      await pruneStaleRemoteRows(sb, 'plans', userId, keepPlanIds);
+      await pruneStaleRemoteRows(sb, 'plan_categories', userId, keepCatIds);
     }
   }
 
@@ -413,6 +474,7 @@
     loadPendingOps: loadPendingOps,
     savePendingOps: savePendingOps,
     enqueuePendingOp: enqueuePendingOp,
+    parseTimestampMs: parseTimestampMs,
     mergePlansByUpdatedAt: mergePlansByUpdatedAt,
     getSession: getSession,
     signUp: signUp,

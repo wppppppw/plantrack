@@ -250,33 +250,186 @@ test('Cloud row mapping round-trips plans and categories accurately', () => {
   assert.deepEqual(restoredCat, seed.categories[0]);
 });
 
-test('Cloud offline pending queue deduplicates and merges remote updates safely', () => {
+test('Cloud offline pending queue deduplicates and merges remote updates by updatedAt', () => {
   const mem = {};
   const mockStore = {
     getItem: (k) => (Object.prototype.hasOwnProperty.call(mem, k) ? mem[k] : null),
     setItem: (k, v) => { mem[k] = String(v); }
   };
 
-  Cloud.enqueuePendingOp({ entity: 'plan', action: 'upsert', id: 'p1' }, mockStore);
-  Cloud.enqueuePendingOp({ entity: 'plan', action: 'upsert', id: 'p1' }, mockStore);
-  Cloud.enqueuePendingOp({ entity: 'plan', action: 'delete', id: 'p2' }, mockStore);
+  Cloud.enqueuePendingOp({ entity: 'plan', action: 'upsert', id: 'p_local_newer' }, mockStore);
+  Cloud.enqueuePendingOp({ entity: 'plan', action: 'upsert', id: 'p_local_newer' }, mockStore);
+  Cloud.enqueuePendingOp({ entity: 'plan', action: 'upsert', id: 'p_remote_newer' }, mockStore);
+  Cloud.enqueuePendingOp({ entity: 'plan', action: 'upsert', id: 'p_equal_ts' }, mockStore);
+  Cloud.enqueuePendingOp({ entity: 'plan', action: 'upsert', id: 'p_invalid_ts' }, mockStore);
+  Cloud.enqueuePendingOp({ entity: 'plan', action: 'upsert', id: 'p_offline_only' }, mockStore);
   const ops = Cloud.loadPendingOps(mockStore);
-  assert.equal(ops.length, 2);
+  assert.equal(ops.length, 5);
+
+  // Add explicit delete ops with deterministic queuedAt timestamps
+  ops.push(
+    { entity: 'plan', action: 'delete', id: 'p_del_wins', queuedAt: '2026-12-09T12:00:00Z' },
+    { entity: 'plan', action: 'delete', id: 'p_del_stale', queuedAt: '2026-12-09T10:00:00Z' }
+  );
 
   const localPlans = [
-    { id: 'p1', title: 'Local offline edit' },
-    { id: 'p3', title: 'Old local' }
+    { id: 'p_local_newer', title: 'Local newer edit', updatedAt: '2026-12-09T12:30:00Z' },
+    { id: 'p_remote_newer', title: 'Stale local edit', updatedAt: '2026-12-09T09:00:00Z' },
+    { id: 'p_equal_ts', title: 'Local equal-ts edit', updatedAt: '2026-12-09T11:00:00Z' },
+    { id: 'p_invalid_ts', title: 'Local unparseable ts', updatedAt: 'not-a-date' },
+    { id: 'p_offline_only', title: 'Created offline', updatedAt: '2026-12-09T12:45:00Z' },
+    { id: 'p_no_pending', title: 'Old local cached', updatedAt: '2026-12-09T08:00:00Z' }
   ];
   const remotePlans = [
-    { id: 'p1', title: 'Stale remote' },
-    { id: 'p2', title: 'Deleted offline' },
-    { id: 'p3', title: 'Fresh remote from phone' }
+    { id: 'p_local_newer', title: 'Older remote', updatedAt: '2026-12-09T10:00:00Z' },
+    { id: 'p_remote_newer', title: 'Newer remote from phone', updatedAt: '2026-12-09T13:00:00Z' },
+    { id: 'p_equal_ts', title: 'Remote equal-ts', updatedAt: '2026-12-09T11:00:00Z' },
+    { id: 'p_invalid_ts', title: 'Valid remote ts', updatedAt: '2026-12-09T08:00:00Z' },
+    { id: 'p_del_wins', title: 'Deleted offline', updatedAt: '2026-12-09T11:30:00Z' },
+    { id: 'p_del_stale', title: 'Edited after delete queued', updatedAt: '2026-12-09T11:30:00Z' },
+    { id: 'p_no_pending', title: 'Fresh remote from phone', updatedAt: '2026-12-09T12:00:00Z' }
   ];
-  const merged = Cloud.mergePlansByUpdatedAt(localPlans, remotePlans, ops);
-  assert.equal(merged.length, 2);
-  assert.equal(merged.find((p) => p.id === 'p1').title, 'Local offline edit');
-  assert.equal(merged.find((p) => p.id === 'p3').title, 'Fresh remote from phone');
-  assert.equal(merged.find((p) => p.id === 'p2'), undefined);
 
+  const merged = Cloud.mergePlansByUpdatedAt(localPlans, remotePlans, ops);
+
+  // Local newer -> keeps local
+  assert.equal(merged.find((p) => p.id === 'p_local_newer').title, 'Local newer edit');
+  // Remote newer -> keeps remote instead of blindly overwriting with stale local pending
+  assert.equal(merged.find((p) => p.id === 'p_remote_newer').title, 'Newer remote from phone');
+  // Equal timestamps -> prefers local pending
+  assert.equal(merged.find((p) => p.id === 'p_equal_ts').title, 'Local equal-ts edit');
+  // Invalid local timestamp falls back to 0 -> valid remote wins
+  assert.equal(merged.find((p) => p.id === 'p_invalid_ts').title, 'Valid remote ts');
+  // Pending delete newer than remote -> deleted
+  assert.equal(merged.find((p) => p.id === 'p_del_wins'), undefined);
+  // Remote updated AFTER delete was queued -> preserved
+  assert.equal(merged.find((p) => p.id === 'p_del_stale').title, 'Edited after delete queued');
+  // Offline-created plan preserved
+  assert.equal(merged.find((p) => p.id === 'p_offline_only').title, 'Created offline');
+  // Non-pending remote authoritative
+  assert.equal(merged.find((p) => p.id === 'p_no_pending').title, 'Fresh remote from phone');
+
+  assert.equal(Cloud.parseTimestampMs('invalid'), 0);
+  assert.equal(Cloud.parseTimestampMs(null), 0);
   assert.match(Cloud.translateAuthError(new Error('Invalid login credentials')), /邮箱或密码错误/);
+});
+
+test('Cloud.pushFullSnapshot upserts before diff-deleting stale rows and preserves data on error', async () => {
+  function createCleanMockSupabase(initialDb, failOn) {
+    const db = {
+      plan_categories: initialDb.plan_categories.map((r) => ({ ...r })),
+      plans: initialDb.plans.map((r) => ({ ...r }))
+    };
+    const opsLog = [];
+
+    return {
+      db,
+      opsLog,
+      from(table) {
+        return {
+          async upsert(rows) {
+            opsLog.push({ op: 'upsert', table, ids: rows.map((r) => r.id) });
+            if (failOn && failOn.op === 'upsert' && failOn.table === table) {
+              return { error: { message: 'simulated upsert failure' } };
+            }
+            for (const row of rows) {
+              const idx = db[table].findIndex((r) => r.user_id === row.user_id && r.id === row.id);
+              if (idx === -1) db[table].push({ ...row });
+              else db[table][idx] = { ...row };
+            }
+            return { error: null };
+          },
+          select() {
+            return {
+              async eq(col, val) {
+                opsLog.push({ op: 'select', table });
+                if (failOn && failOn.op === 'select' && failOn.table === table) {
+                  return { data: null, error: { message: 'simulated select failure' } };
+                }
+                return { data: db[table].filter((r) => r[col] === val).map((r) => ({ id: r.id })), error: null };
+              }
+            };
+          },
+          delete() {
+            return {
+              eq(col, val) {
+                return {
+                  then(onFulfilled, onRejected) {
+                    return Promise.resolve()
+                      .then(() => {
+                        opsLog.push({ op: 'delete_all', table });
+                        if (failOn && failOn.op === 'delete_all' && failOn.table === table) {
+                          return { error: { message: 'simulated clear failure' } };
+                        }
+                        db[table] = db[table].filter((r) => r[col] !== val);
+                        return { error: null };
+                      })
+                      .then(onFulfilled, onRejected);
+                  },
+                  async in(inCol, ids) {
+                    opsLog.push({ op: 'delete_in', table, ids: ids.slice() });
+                    if (failOn && failOn.op === 'delete_in' && failOn.table === table) {
+                      return { error: { message: 'simulated diff delete failure' } };
+                    }
+                    const idSet = new Set(ids);
+                    db[table] = db[table].filter((r) => !(r[col] === val && idSet.has(r[inCol])));
+                    return { error: null };
+                  }
+                };
+              }
+            };
+          }
+        };
+      }
+    };
+  }
+
+  const userId = 'u1';
+  const initialDb = {
+    plan_categories: [
+      { user_id: userId, id: 'cat_keep', name: 'Old Keep', color: '#111111' },
+      { user_id: userId, id: 'cat_stale', name: 'Stale Cat', color: '#222222' }
+    ],
+    plans: [
+      { user_id: userId, id: 'p_keep', code: 'PLN-001', title: 'Old Keep', category_id: 'cat_keep' },
+      { user_id: userId, id: 'p_stale', code: 'PLN-002', title: 'Stale Plan', category_id: 'cat_stale' }
+    ]
+  };
+
+  // Case 1: replaceRemote=true upserts first, then deletes ONLY stale diff IDs
+  const mock1 = createCleanMockSupabase(initialDb);
+  await Cloud.pushFullSnapshot(
+    [{ id: 'cat_keep', name: 'Updated Keep', color: '#0071e3' }, { id: 'cat_new', name: 'New Cat', color: '#30d158' }],
+    [{ id: 'p_keep', code: 'PLN-001', title: 'Updated Keep', categoryId: 'cat_keep' }, { id: 'p_new', code: 'PLN-003', title: 'New Plan', categoryId: 'cat_new' }],
+    userId,
+    true,
+    mock1
+  );
+  assert.equal(mock1.opsLog[0].op, 'upsert');
+  assert.equal(mock1.opsLog[1].op, 'upsert');
+  assert.deepEqual(mock1.opsLog.filter((x) => x.op === 'delete_all'), []);
+  assert.deepEqual(mock1.db.plans.map((r) => r.id).sort(), ['p_keep', 'p_new']);
+  assert.deepEqual(mock1.db.plan_categories.map((r) => r.id).sort(), ['cat_keep', 'cat_new']);
+
+  // Case 2: Upsert fails mid-flight -> throws clear error AND existing remote records remain intact
+  const mock2 = createCleanMockSupabase(initialDb, { op: 'upsert', table: 'plans' });
+  await assert.rejects(
+    () => Cloud.pushFullSnapshot([{ id: 'cat_keep', name: 'Updated', color: '#0071e3' }], [{ id: 'p_new', code: 'PLN-003', title: 'New', categoryId: 'cat_keep' }], userId, true, mock2),
+    /上传计划快照失败/
+  );
+  assert.deepEqual(mock2.db.plans.map((r) => r.id).sort(), ['p_keep', 'p_stale']);
+
+  // Case 3: Diff delete fails -> throws clear error AND newly upserted records are preserved
+  const mock3 = createCleanMockSupabase(initialDb, { op: 'delete_in', table: 'plans' });
+  await assert.rejects(
+    () => Cloud.pushFullSnapshot([{ id: 'cat_keep', name: 'Updated', color: '#0071e3' }], [{ id: 'p_new', code: 'PLN-003', title: 'New', categoryId: 'cat_keep' }], userId, true, mock3),
+    /清理远端多余旧记录失败/
+  );
+  assert.ok(mock3.db.plans.some((r) => r.id === 'p_new'));
+
+  // Case 4: Empty snapshot with replaceRemote=true cleanly empties remote table
+  const mock4 = createCleanMockSupabase(initialDb);
+  await Cloud.pushFullSnapshot([{ id: 'cat_keep', name: 'Keep', color: '#0071e3' }], [], userId, true, mock4);
+  assert.equal(mock4.db.plans.length, 0);
+  assert.deepEqual(mock4.db.plan_categories.map((r) => r.id), ['cat_keep']);
 });
