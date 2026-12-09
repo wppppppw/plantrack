@@ -433,3 +433,45 @@ test('Cloud.pushFullSnapshot upserts before diff-deleting stale rows and preserv
   assert.equal(mock4.db.plans.length, 0);
   assert.deepEqual(mock4.db.plan_categories.map((r) => r.id), ['cat_keep']);
 });
+
+test('Cloud.filterStalePendingOps prunes outdated upserts/deletes before flushing', () => {
+  const pendingOps = [
+    { entity: 'plan', action: 'upsert', id: 'p_local_newer', queuedAt: '2026-12-09T12:31:00Z' },
+    { entity: 'plan', action: 'upsert', id: 'p_remote_newer', queuedAt: '2026-12-09T09:05:00Z' },
+    { entity: 'plan', action: 'upsert', id: 'p_equal_ts', queuedAt: '2026-12-09T11:05:00Z' },
+    { entity: 'plan', action: 'upsert', id: 'p_offline_new', queuedAt: '2026-12-09T12:40:00Z' },
+    { entity: 'plan', action: 'delete', id: 'p_del_valid', queuedAt: '2026-12-09T12:00:00Z' },
+    { entity: 'plan', action: 'delete', id: 'p_del_stale', queuedAt: '2026-12-09T10:00:00Z' },
+    { entity: 'plan', action: 'delete', id: 'p_del_already_gone', queuedAt: '2026-12-09T12:00:00Z' },
+    { entity: 'category', action: 'upsert', id: 'cat_custom', queuedAt: '2026-12-09T12:00:00Z' }
+  ];
+
+  const localPlans = [
+    { id: 'p_local_newer', title: 'Local newer', updatedAt: '2026-12-09T12:30:00Z' },
+    { id: 'p_remote_newer', title: 'Local stale', updatedAt: '2026-12-09T09:00:00Z' },
+    { id: 'p_equal_ts', title: 'Local equal', updatedAt: '2026-12-09T11:00:00Z' },
+    { id: 'p_offline_new', title: 'Created offline', updatedAt: '2026-12-09T12:40:00Z' }
+  ];
+
+  const remotePlans = [
+    { id: 'p_local_newer', title: 'Remote older', updatedAt: '2026-12-09T10:00:00Z' },
+    { id: 'p_remote_newer', title: 'Remote newer', updatedAt: '2026-12-09T13:00:00Z' },
+    { id: 'p_equal_ts', title: 'Remote equal', updatedAt: '2026-12-09T11:00:00Z' },
+    { id: 'p_del_valid', title: 'Remote older than delete', updatedAt: '2026-12-09T11:00:00Z' },
+    { id: 'p_del_stale', title: 'Remote edited after delete', updatedAt: '2026-12-09T11:30:00Z' }
+  ];
+
+  const valid = Cloud.filterStalePendingOps(pendingOps, localPlans, remotePlans);
+  const keptIds = valid.map((op) => op.id);
+
+  assert.deepEqual(keptIds, ['p_local_newer', 'p_equal_ts', 'p_offline_new', 'p_del_valid', 'cat_custom']);
+
+  // Verify subsequent merge using validPendingOps preserves freshly flushed local plans & deletes
+  const merged = Cloud.mergePlansByUpdatedAt(localPlans, remotePlans, valid);
+  assert.equal(merged.find((p) => p.id === 'p_local_newer').title, 'Local newer');
+  assert.equal(merged.find((p) => p.id === 'p_remote_newer').title, 'Remote newer');
+  assert.equal(merged.find((p) => p.id === 'p_equal_ts').title, 'Local equal');
+  assert.equal(merged.find((p) => p.id === 'p_offline_new').title, 'Created offline');
+  assert.equal(merged.find((p) => p.id === 'p_del_valid'), undefined);
+  assert.equal(merged.find((p) => p.id === 'p_del_stale').title, 'Remote edited after delete');
+});

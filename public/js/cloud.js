@@ -164,6 +164,42 @@
     return Number.isFinite(parsed) ? parsed : 0;
   }
 
+  function filterStalePendingOps(pendingOps, localPlans, remotePlans) {
+    const localById = {};
+    (localPlans || []).forEach(function (p) {
+      if (p && p.id) localById[p.id] = p;
+    });
+
+    const remoteById = {};
+    (remotePlans || []).forEach(function (rp) {
+      if (rp && rp.id) remoteById[rp.id] = rp;
+    });
+
+    return (pendingOps || []).filter(function (op) {
+      if (!op || !op.id) return false;
+      if (op.entity !== 'plan') return true;
+
+      const rp = remoteById[op.id];
+      if (!rp) {
+        if (op.action === 'delete') return false;
+        return Boolean(localById[op.id]);
+      }
+
+      const remoteMs = parseTimestampMs(rp.updatedAt);
+      if (op.action === 'delete') {
+        const queuedMs = parseTimestampMs(op.queuedAt);
+        return queuedMs >= remoteMs;
+      }
+      if (op.action === 'upsert') {
+        const localPlan = localById[op.id];
+        if (!localPlan) return false;
+        const localMs = parseTimestampMs(localPlan.updatedAt);
+        return localMs >= remoteMs;
+      }
+      return true;
+    });
+  }
+
   function mergePlansByUpdatedAt(localPlans, remotePlans, pendingOps) {
     const pendingPlanMap = {};
     (pendingOps || []).forEach(function (op) {
@@ -475,6 +511,7 @@
     savePendingOps: savePendingOps,
     enqueuePendingOp: enqueuePendingOp,
     parseTimestampMs: parseTimestampMs,
+    filterStalePendingOps: filterStalePendingOps,
     mergePlansByUpdatedAt: mergePlansByUpdatedAt,
     getSession: getSession,
     signUp: signUp,

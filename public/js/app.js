@@ -422,17 +422,15 @@
     renderCloudStatusUI();
 
     try {
-      // 1. Flush offline queued edits first
-      const flushRes = await Cloud.flushPendingOps(userId, appState.categories, appState.plans);
-      appState.cloud.pendingCount = flushRes.remaining;
-
-      // 2. Pull cloud truth
+      // 1. Pull cloud truth first so stale offline ops never overwrite newer remote edits
       const remote = await Cloud.pullAll(userId);
       const remoteEmpty = remote.plans.length === 0 && remote.categories.length === 0;
 
       if (remoteEmpty && isInitialBootstrap) {
         // Brand-new cloud account: bootstrap cloud with current local categories & plans
         await Cloud.pushFullSnapshot(appState.categories, appState.plans, userId, false);
+        Cloud.savePendingOps([]);
+        appState.cloud.pendingCount = 0;
         appState.cloud.status = 'synced';
         appState.cloud.lastSyncedAt = new Date();
         appState.cloud.lastError = '';
@@ -442,18 +440,52 @@
         return;
       }
 
+      // 2. Prune stale pending ops that lag behind remote updatedAt / queuedAt and write back
+      const rawPendingOps = Cloud.loadPendingOps();
+      const validPendingOps = Cloud.filterStalePendingOps(rawPendingOps, appState.plans, remote.plans);
+      Cloud.savePendingOps(validPendingOps);
+
+      // 3. Flush only the surviving valid pending ops
+      const flushRes = await Cloud.flushPendingOps(userId, appState.categories, appState.plans);
+
+      // 4. Merge categories & plans using validPendingOps (so just-flushed edits/deletes are not rolled back by step 1 snapshot) and persist
       if (remote.categories.length > 0) {
-        appState.categories = remote.categories;
+        const localCatById = {};
+        appState.categories.forEach(function (c) { localCatById[c.id] = c; });
+        const catPendingMap = {};
+        validPendingOps.forEach(function (op) {
+          if (op.entity === 'category') catPendingMap[op.id] = op;
+        });
+        const mergedCats = [];
+        const seenCats = {};
+        remote.categories.forEach(function (rc) {
+          const pending = catPendingMap[rc.id];
+          if (pending && pending.action === 'delete') {
+            seenCats[rc.id] = true;
+            return;
+          }
+          mergedCats.push(pending && pending.action === 'upsert' && localCatById[rc.id] ? localCatById[rc.id] : rc);
+          seenCats[rc.id] = true;
+        });
+        Object.keys(catPendingMap).forEach(function (cid) {
+          if (!seenCats[cid] && catPendingMap[cid].action === 'upsert' && localCatById[cid]) {
+            mergedCats.push(localCatById[cid]);
+          }
+        });
+        if (mergedCats.length > 0) {
+          appState.categories = mergedCats;
+        }
       }
-      const pendingOps = Cloud.loadPendingOps();
-      appState.plans = Cloud.mergePlansByUpdatedAt(appState.plans, remote.plans, pendingOps);
+
+      appState.plans = Cloud.mergePlansByUpdatedAt(appState.plans, remote.plans, validPendingOps);
       if (remote.plans.length > 0) {
         appState.isDemoMode = false;
       }
 
       persist();
-      appState.cloud.status = pendingOps.length > 0 ? 'pending' : 'synced';
-      appState.cloud.pendingCount = pendingOps.length;
+      const remainingCount = flushRes.remaining;
+      appState.cloud.status = remainingCount > 0 ? 'pending' : 'synced';
+      appState.cloud.pendingCount = remainingCount;
       appState.cloud.lastSyncedAt = new Date();
       appState.cloud.lastError = '';
       renderAllPreservingSearchFocus();
