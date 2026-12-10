@@ -98,6 +98,13 @@
     }, 2800);
   }
 
+  function resetViewportScroll() {
+    window.scrollTo(0, 0);
+    if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
+    if (document.documentElement) document.documentElement.scrollTop = 0;
+    if (document.body) document.body.scrollTop = 0;
+  }
+
   function findPlan(planId) {
     return (
       appState.plans.find(function (p) {
@@ -1240,11 +1247,22 @@
     // Sidebar and Mobile Bottom Navigation
     document.querySelectorAll('.nav-item[data-view], .mobile-nav-btn[data-view]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        appState.activeView = btn.getAttribute('data-view');
+        const nextView = btn.getAttribute('data-view');
+        const changed = nextView !== appState.activeView;
+        appState.activeView = nextView;
         document.body.classList.remove('sidebar-open');
         renderHeaderAndNav();
         renderMainView();
+        if (changed) resetViewportScroll();
       });
+    });
+
+    // Live fill update for inline manual-progress sliders
+    document.addEventListener('input', function (event) {
+      const el = event.target;
+      if (el && el.classList && el.classList.contains('inline-range')) {
+        el.style.setProperty('--fill', el.value + '%');
+      }
     });
 
     // Global click delegation
@@ -1670,9 +1688,11 @@
         }
       } else if (event.key === '1' || event.key === '2' || event.key === '3' || event.key === '4') {
         const map = { '1': 'dashboard', '2': 'table', '3': 'calendar', '4': 'board' };
+        const changed = appState.activeView !== map[event.key];
         appState.activeView = map[event.key];
         renderHeaderAndNav();
         renderMainView();
+        if (changed) resetViewportScroll();
       }
     });
   }

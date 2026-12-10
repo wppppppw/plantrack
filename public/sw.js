@@ -1,4 +1,4 @@
-const CACHE_NAME = 'plantrack-shell-v8';
+const CACHE_NAME = 'plantrack-shell-v11';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -44,7 +44,7 @@ self.addEventListener('fetch', (event) => {
 
   // Network-first for HTML & app code so deployments appear immediately, with offline cache fallback
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();

@@ -165,7 +165,7 @@
       '<div class="filter-row-main">' +
       '<div class="search-box">' +
       '<span class="search-icon">' + ICONS.search + '</span>' +
-      '<input type="search" id="query-keyword" class="search-input" placeholder="搜索计划、编号、备注或子任务…" value="' + esc(filters.keyword) + '" autocomplete="off" />' +
+      '<input type="search" id="query-keyword" class="search-input" placeholder="搜索计划或子任务…" value="' + esc(filters.keyword) + '" autocomplete="off" />' +
       '</div>' +
       '<select class="filter-select filter-primary-select" data-filter="categoryId" aria-label="按分类筛选">' +
       '<option value="all">全部分类</option>' +
@@ -287,7 +287,7 @@
           '<div class="query-item-meta">' +
           '<span class="meta-item">' + ICONS.clock + ' ' + (plan.startDate ? esc(plan.startDate) : '未定') + ' → ' + (plan.endDate ? esc(plan.endDate) : '不限') + '</span>' +
           (latestLog
-            ? '<span class="meta-log">最近动态：' + esc(latestLog.summary) + '（' + esc(Model.formatTimestamp(latestLog.timestamp).slice(5)) + '）</span>'
+            ? '<span class="meta-log"><span class="meta-log-time">' + esc(Model.formatTimestamp(latestLog.timestamp).slice(5)) + '</span>' + esc(latestLog.summary) + '</span>'
             : '') +
           '</div>' +
           '</div>' +
@@ -325,9 +325,9 @@
     const filtered = Query.filterAndSortPlans(state.plans, state.filters, todayYmd);
 
     const alertParts = [];
-    if (analytics.overdueCount > 0) alertParts.push('<strong>' + analytics.overdueCount + ' 项已逾期</strong>');
-    if (analytics.dueTodayCount > 0) alertParts.push('<strong>' + analytics.dueTodayCount + ' 项今日到期</strong>');
-    if (analytics.dueSoonCount > 0) alertParts.push(analytics.dueSoonCount + ' 项 3 天内到期');
+    if (analytics.overdueCount > 0) alertParts.push('<strong class="alert-part">' + analytics.overdueCount + ' 项已逾期</strong>');
+    if (analytics.dueTodayCount > 0) alertParts.push('<strong class="alert-part">' + analytics.dueTodayCount + ' 项今日到期</strong>');
+    if (analytics.dueSoonCount > 0) alertParts.push('<span class="alert-part">' + analytics.dueSoonCount + ' 项 3 天内到期</span>');
 
     const alertBanner =
       analytics.overdueCount > 0 || analytics.dueTodayCount > 0
@@ -353,16 +353,19 @@
       '</div>' +
       '</div>' +
       '<div class="kpi-card kpi-stat-card' + (state.filters.status === 'in_progress' ? ' is-selected' : '') + '" data-action="quick-filter-status" data-status="in_progress" role="button" tabindex="0">' +
+      '<span class="kpi-icon tone-primary" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></span>' +
       '<span class="kpi-label">进行中</span>' +
       '<div class="kpi-value text-primary">' + analytics.inProgressCount + '</div>' +
       '<div class="kpi-sub-muted">未开始 ' + analytics.notStartedCount + ' · 暂停 ' + analytics.pausedCount + '</div>' +
       '</div>' +
       '<div class="kpi-card kpi-stat-card' + (state.filters.risk === 'overdue' ? ' is-selected' : '') + '" data-action="quick-filter-risk" data-risk="overdue" role="button" tabindex="0">' +
+      '<span class="kpi-icon ' + (analytics.overdueCount > 0 ? 'tone-danger' : 'tone-success') + '" aria-hidden="true">' + ICONS.alert + '</span>' +
       '<span class="kpi-label">已逾期</span>' +
       '<div class="kpi-value ' + (analytics.overdueCount > 0 ? 'text-danger' : 'text-success') + '">' + analytics.overdueCount + '</div>' +
       '<div class="kpi-sub-muted">' + (analytics.overdueCount > 0 ? '点击定位逾期' : '暂无逾期') + '</div>' +
       '</div>' +
       '<div class="kpi-card kpi-stat-card' + (state.filters.risk === 'soon_or_today' ? ' is-selected' : '') + '" data-action="quick-filter-risk" data-risk="soon_or_today" role="button" tabindex="0">' +
+      '<span class="kpi-icon tone-warning" aria-hidden="true">' + ICONS.clock + '</span>' +
       '<span class="kpi-label">3 天内到期</span>' +
       '<div class="kpi-value ' + (analytics.dueTodayCount + analytics.dueSoonCount > 0 ? 'text-warning' : 'text-muted') + '">' + (analytics.dueTodayCount + analytics.dueSoonCount) + '</div>' +
       '<div class="kpi-sub-muted">今日 ' + analytics.dueTodayCount + ' · 近3天 ' + analytics.dueSoonCount + '</div>' +
@@ -449,8 +452,9 @@
             '<button type="button" class="btn btn-xs btn-accent" data-action="quick-metric-inc" data-plan-id="' + esc(plan.id) + '">+' + esc(plan.metric.step) + ' ' + esc(plan.metric.unit) + '</button>';
         } else if (plan.progressMode === 'manual') {
           quickProgressCtrl =
-            '<input type="range" class="inline-range" min="0" max="100" step="5" value="' + progress + '" data-action="inline-manual-range" data-plan-id="' + esc(plan.id) + '" aria-label="调整进度百分比" />';
+            '<input type="range" class="inline-range" min="0" max="100" step="5" value="' + progress + '" style="--fill:' + progress + '%;--fill-color:' + esc(progress >= 100 ? 'var(--color-success)' : cat.color) + '" data-action="inline-manual-range" data-plan-id="' + esc(plan.id) + '" aria-label="拖动调整进度百分比" />';
         }
+        const isManualMode = plan.progressMode === 'manual';
 
         let mainRow =
           '<tr class="plan-row' +
@@ -482,10 +486,12 @@
           '<span class="progress-mode-text">' + esc(Model.getProgressDetailText(plan)) + '</span>' +
           '<strong>' + progress + '%</strong>' +
           '</div>' +
-          '<div class="progress-bar-track sm">' +
-          '<div class="progress-bar-fill' + (progress >= 100 ? ' is-done' : '') + '" style="width:' + progress + '%;' + (progress < 100 ? 'background:' + esc(cat.color) : '') + '"></div>' +
-          '</div>' +
-          (quickProgressCtrl ? '<div class="table-prog-ctrl">' + quickProgressCtrl + '</div>' : '') +
+          (isManualMode
+            ? ''
+            : '<div class="progress-bar-track sm">' +
+              '<div class="progress-bar-fill' + (progress >= 100 ? ' is-done' : '') + '" style="width:' + progress + '%;' + (progress < 100 ? 'background:' + esc(cat.color) : '') + '"></div>' +
+              '</div>') +
+          (quickProgressCtrl ? '<div class="table-prog-ctrl' + (isManualMode ? ' is-range' : '') + '">' + quickProgressCtrl + '</div>' : '') +
           '</td>' +
           '<td class="col-status">' +
           '<select class="inline-status-select status-' + esc(plan.status) + '" data-action="inline-status" data-plan-id="' + esc(plan.id) + '" aria-label="修改计划状态">' +
@@ -801,7 +807,7 @@
       '<option value="all">全部分类</option>' +
       catOptions +
       '</select>' +
-      '<span class="board-tip">提示：直接拖动卡片到其他列即可变更状态并自动记录时间线日志</span>' +
+      '<span class="board-tip"><span class="board-tip-desktop">提示：直接拖动卡片到其他列即可变更状态并自动记录时间线日志</span><span class="board-tip-mobile">左右滑动切换状态列 · 点开卡片可修改状态</span></span>' +
       '</div>' +
       '<div class="kanban-grid" id="board-grid-host">' +
       colsHtml +
