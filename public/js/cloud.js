@@ -16,7 +16,7 @@
 
   // Public Supabase project endpoint and publishable key only (strictly protected by Postgres RLS)
   const SUPABASE_URL = 'https://xccrejwgxtifuatdhtae.supabase.co';
-  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_ULdEpNAGxtmmvGt0raMiSg__Pj470Zi';
+  const SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_uLkOjA24jyrRAIH4p2fEGw_Rb6xdV7u';
   const PENDING_QUEUE_KEY = 'plantrack_pending_ops_v1';
 
   let client = null;
