@@ -1103,6 +1103,8 @@
       appState.filters.categoryId = appState.filters.categoryId === catId ? 'all' : catId;
       renderHeaderAndNav();
       renderMainView();
+      const consoleEl = document.querySelector('.query-console-card');
+      if (consoleEl) consoleEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
     if (action === 'date-preset') {

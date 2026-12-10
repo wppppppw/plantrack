@@ -135,6 +135,15 @@
     return n;
   }
 
+  function countAllActiveFilters(filters) {
+    if (!filters) return 0;
+    let n = countAdvancedFilters(filters);
+    if (filters.categoryId && filters.categoryId !== 'all') n++;
+    if (filters.status && filters.status !== 'all') n++;
+    if (filters.risk && filters.risk !== 'all') n++;
+    return n;
+  }
+
   function renderFilterBar(filters, categories, showDatePresets, showAdvanced) {
     const catOptions = (categories || [])
       .map(function (c) {
@@ -147,27 +156,29 @@
       .join('');
 
     const advCount = countAdvancedFilters(filters);
+    const totalFilterCount = countAllActiveFilters(filters);
     const advOpen = Boolean(showAdvanced || advCount > 0);
+    const mobileExpanded = Boolean(showAdvanced);
 
     return (
-      '<div class="filter-toolbar">' +
+      '<div class="filter-toolbar' + (mobileExpanded ? ' is-mobile-expanded' : '') + '">' +
       '<div class="filter-row-main">' +
       '<div class="search-box">' +
       '<span class="search-icon">' + ICONS.search + '</span>' +
       '<input type="search" id="query-keyword" class="search-input" placeholder="搜索计划、编号、备注或子任务…" value="' + esc(filters.keyword) + '" autocomplete="off" />' +
       '</div>' +
-      '<select class="filter-select" data-filter="categoryId" aria-label="按分类筛选">' +
+      '<select class="filter-select filter-primary-select" data-filter="categoryId" aria-label="按分类筛选">' +
       '<option value="all">全部分类</option>' +
       catOptions +
       '</select>' +
-      '<select class="filter-select" data-filter="status" aria-label="按状态筛选">' +
+      '<select class="filter-select filter-primary-select" data-filter="status" aria-label="按状态筛选">' +
       '<option value="all"' + (filters.status === 'all' ? ' selected' : '') + '>全部状态</option>' +
       '<option value="not_started"' + (filters.status === 'not_started' ? ' selected' : '') + '>未开始</option>' +
       '<option value="in_progress"' + (filters.status === 'in_progress' ? ' selected' : '') + '>进行中</option>' +
       '<option value="completed"' + (filters.status === 'completed' ? ' selected' : '') + '>已完成</option>' +
       '<option value="paused"' + (filters.status === 'paused' ? ' selected' : '') + '>已暂停</option>' +
       '</select>' +
-      '<select class="filter-select" data-filter="risk" aria-label="按到期风险筛选">' +
+      '<select class="filter-select filter-primary-select" data-filter="risk" aria-label="按到期风险筛选">' +
       '<option value="all"' + (filters.risk === 'all' ? ' selected' : '') + '>全部到期状态</option>' +
       '<option value="alerts"' + (filters.risk === 'alerts' ? ' selected' : '') + '>全部预警 (逾期+3天内)</option>' +
       '<option value="overdue"' + (filters.risk === 'overdue' ? ' selected' : '') + '>已逾期</option>' +
@@ -177,8 +188,10 @@
       '<option value="on_track"' + (filters.risk === 'on_track' ? ' selected' : '') + '>正常推进</option>' +
       '</select>' +
       '<button type="button" class="btn btn-secondary btn-filter-toggle' + (advOpen ? ' is-open' : '') + '" data-action="toggle-advanced-filters" aria-expanded="' + (advOpen ? 'true' : 'false') + '">' +
-      '<span>高级筛选</span>' +
-      (advCount > 0 ? '<span class="adv-count-badge">' + advCount + '</span>' : '') +
+      '<span class="filter-toggle-desktop-label">高级筛选</span>' +
+      '<span class="filter-toggle-mobile-label">筛选</span>' +
+      (advCount > 0 ? '<span class="adv-count-badge adv-count-desktop">' + advCount + '</span>' : '') +
+      (totalFilterCount > 0 ? '<span class="adv-count-badge adv-count-mobile">' + totalFilterCount + '</span>' : '') +
       '</button>' +
       '</div>' +
       '<div class="filter-row-sub"' + (advOpen ? '' : ' hidden') + '>' +
@@ -311,19 +324,19 @@
     const analytics = Query.computeAnalytics(state.plans, state.categories, todayYmd);
     const filtered = Query.filterAndSortPlans(state.plans, state.filters, todayYmd);
 
+    const alertParts = [];
+    if (analytics.overdueCount > 0) alertParts.push('<strong>' + analytics.overdueCount + ' 项已逾期</strong>');
+    if (analytics.dueTodayCount > 0) alertParts.push('<strong>' + analytics.dueTodayCount + ' 项今日到期</strong>');
+    if (analytics.dueSoonCount > 0) alertParts.push(analytics.dueSoonCount + ' 项 3 天内到期');
+
     const alertBanner =
       analytics.overdueCount > 0 || analytics.dueTodayCount > 0
         ? '<div class="alert-banner">' +
           '<div class="alert-banner-text">' +
           '<span class="alert-icon">' + ICONS.alert + '</span>' +
-          '<span>到期预警：当前有 ' +
-          (analytics.overdueCount > 0 ? '<strong>' + analytics.overdueCount + ' 项已逾期</strong>' : '') +
-          (analytics.overdueCount > 0 && analytics.dueTodayCount > 0 ? '，' : '') +
-          (analytics.dueTodayCount > 0 ? '<strong>' + analytics.dueTodayCount + ' 项今日到期</strong>' : '') +
-          (analytics.dueSoonCount > 0 ? '，另有 ' + analytics.dueSoonCount + ' 项将在 3 天内到期' : '') +
-          '。</span>' +
+          '<span>到期预警：' + alertParts.join(' · ') + '</span>' +
           '</div>' +
-          '<button type="button" class="btn btn-xs btn-danger-soft" data-action="quick-filter-risk" data-risk="alerts">聚焦查看预警计划</button>' +
+          '<button type="button" class="btn btn-xs btn-danger-soft" data-action="quick-filter-risk" data-risk="alerts">聚焦预警</button>' +
           '</div>'
         : '';
 
@@ -339,28 +352,43 @@
       '<div class="kpi-sub-muted">子任务完成 ' + analytics.doneSubtasks + ' / ' + analytics.totalSubtasks + '</div>' +
       '</div>' +
       '</div>' +
-      '<div class="kpi-card' + (state.filters.status === 'in_progress' ? ' is-selected' : '') + '" data-action="quick-filter-status" data-status="in_progress" role="button" tabindex="0">' +
-      '<span class="kpi-label">进行中计划</span>' +
+      '<div class="kpi-card kpi-stat-card' + (state.filters.status === 'in_progress' ? ' is-selected' : '') + '" data-action="quick-filter-status" data-status="in_progress" role="button" tabindex="0">' +
+      '<span class="kpi-label">进行中</span>' +
       '<div class="kpi-value text-primary">' + analytics.inProgressCount + '</div>' +
       '<div class="kpi-sub-muted">未开始 ' + analytics.notStartedCount + ' · 暂停 ' + analytics.pausedCount + '</div>' +
       '</div>' +
-      '<div class="kpi-card' + (state.filters.risk === 'overdue' ? ' is-selected' : '') + '" data-action="quick-filter-risk" data-risk="overdue" role="button" tabindex="0">' +
-      '<span class="kpi-label">已逾期计划</span>' +
+      '<div class="kpi-card kpi-stat-card' + (state.filters.risk === 'overdue' ? ' is-selected' : '') + '" data-action="quick-filter-risk" data-risk="overdue" role="button" tabindex="0">' +
+      '<span class="kpi-label">已逾期</span>' +
       '<div class="kpi-value ' + (analytics.overdueCount > 0 ? 'text-danger' : 'text-success') + '">' + analytics.overdueCount + '</div>' +
       '<div class="kpi-sub-muted">' + (analytics.overdueCount > 0 ? '点击定位逾期' : '暂无逾期') + '</div>' +
       '</div>' +
-      '<div class="kpi-card' + (state.filters.risk === 'soon_or_today' ? ' is-selected' : '') + '" data-action="quick-filter-risk" data-risk="soon_or_today" role="button" tabindex="0">' +
+      '<div class="kpi-card kpi-stat-card' + (state.filters.risk === 'soon_or_today' ? ' is-selected' : '') + '" data-action="quick-filter-risk" data-risk="soon_or_today" role="button" tabindex="0">' +
       '<span class="kpi-label">3 天内到期</span>' +
       '<div class="kpi-value ' + (analytics.dueTodayCount + analytics.dueSoonCount > 0 ? 'text-warning' : 'text-muted') + '">' + (analytics.dueTodayCount + analytics.dueSoonCount) + '</div>' +
       '<div class="kpi-sub-muted">今日 ' + analytics.dueTodayCount + ' · 近3天 ' + analytics.dueSoonCount + '</div>' +
       '</div>' +
       '</section>' +
-      '<section class="charts-grid">' +
+      '<section class="card query-console-card">' +
+      '<div class="card-header query-console-head">' +
+      '<div class="query-title-wrap">' +
+      '<h3>计划进度</h3>' +
+      '<span class="result-count-pill" id="query-result-count">命中 ' + filtered.length + ' / ' + state.plans.length + ' 条</span>' +
+      '</div>' +
+      '<div class="query-head-actions">' +
+      '<button type="button" class="btn btn-xs btn-secondary" data-action="export-filtered-csv">' + ICONS.download + ' 导出 CSV</button>' +
+      '</div>' +
+      '</div>' +
+      renderFilterBar(state.filters, state.categories, true, state.showAdvancedFilters) +
+      '<div id="query-results-host">' +
+      renderQueryResultsHtml(filtered, state.plans.length, state, todayYmd) +
+      '</div>' +
+      '</section>' +
+      '<section class="charts-grid" aria-label="分类对比与推进趋势">' +
       '<div class="card">' +
       '<div class="card-header">' +
       '<div>' +
       '<h3>各分类进度对比</h3>' +
-      '<p class="card-subtitle">点击任意分类可立即联动筛选下方计划</p>' +
+      '<p class="card-subtitle">点击任意分类可立即联动筛选上方计划</p>' +
       '</div>' +
       '<button type="button" class="btn btn-xs btn-secondary" data-action="open-categories">管理分类</button>' +
       '</div>' +
@@ -376,21 +404,6 @@
       '</div>' +
       '</div>' +
       Charts.renderActivityChart(analytics.dailyActivity, analytics.totalActivity14d) +
-      '</div>' +
-      '</section>' +
-      '<section class="card query-console-card">' +
-      '<div class="card-header query-console-head">' +
-      '<div class="query-title-wrap">' +
-      '<h3>综合进度查询台</h3>' +
-      '<span class="result-count-pill" id="query-result-count">命中 ' + filtered.length + ' / ' + state.plans.length + ' 条</span>' +
-      '</div>' +
-      '<div class="query-head-actions">' +
-      '<button type="button" class="btn btn-xs btn-secondary" data-action="export-filtered-csv">' + ICONS.download + ' 导出当前结果 CSV</button>' +
-      '</div>' +
-      '</div>' +
-      renderFilterBar(state.filters, state.categories, true, state.showAdvancedFilters) +
-      '<div id="query-results-host">' +
-      renderQueryResultsHtml(filtered, state.plans.length, state, todayYmd) +
       '</div>' +
       '</section>' +
       '</div>'

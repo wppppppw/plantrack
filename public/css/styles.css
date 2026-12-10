@@ -1061,6 +1061,15 @@ kbd {
 
 /* ==================== Query Console & Progressive-Disclosure Filter Bar ==================== */
 
+.query-console-card {
+  margin-bottom: 18px;
+}
+
+.filter-toggle-mobile-label,
+.adv-count-mobile {
+  display: none;
+}
+
 .query-title-wrap {
   display: flex;
   align-items: center;
@@ -3137,44 +3146,61 @@ kbd {
     padding: 16px 16px calc(24px + env(safe-area-inset-bottom));
   }
   .alert-banner {
-    flex-direction: column;
-    align-items: stretch;
-    gap: 10px;
-    padding: 12px 14px;
-    border-radius: 14px;
-    margin-bottom: 14px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: 13px;
+    margin-bottom: 10px;
   }
   .alert-banner-text {
-    align-items: flex-start;
-    gap: 8px;
-    font-size: 12.5px;
-    line-height: 1.5;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    line-height: 1.4;
+    min-width: 0;
+    flex: 1;
   }
   .alert-icon {
-    margin-top: 2px;
+    margin-top: 0;
     flex-shrink: 0;
   }
   .alert-banner .btn {
-    width: 100%;
-    height: 34px;
-    border-radius: 9px;
-    font-size: 12.5px;
+    width: auto;
+    height: 28px;
+    padding: 0 10px;
+    border-radius: 99px;
+    font-size: 11.5px;
     font-weight: 600;
+    flex-shrink: 0;
   }
-  /* Apple iOS Bento KPI layout: full-width Hero Ring + 3-column compact metric strip */
+  /* Compact Apple iOS Bento KPI strip so actual plan progress appears immediately above the fold */
   .kpi-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 14px;
+    gap: 8px;
+    margin-bottom: 12px;
   }
   .kpi-card {
-    padding: 12px 10px;
-    border-radius: 15px;
+    padding: 9px 10px;
+    border-radius: 14px;
   }
   .kpi-ring-card {
     grid-column: 1 / -1;
-    padding: 14px 16px;
-    gap: 14px;
+    padding: 10px 14px;
+    gap: 12px;
+  }
+  .kpi-ring-card .progress-ring {
+    transform: scale(0.84);
+    margin: -5px;
+  }
+  .kpi-stat-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .kpi-stat-card .kpi-sub-muted {
+    display: none;
   }
   .kpi-label {
     font-size: 11.5px;
@@ -3183,32 +3209,37 @@ kbd {
     text-overflow: ellipsis;
   }
   .kpi-ring-card .kpi-label {
-    font-size: 12.5px;
+    font-size: 12px;
   }
   .kpi-value {
-    font-size: 26px;
-    margin: 4px 0 3px;
+    font-size: 22px;
+    margin: 2px 0 0;
+    line-height: 1.15;
   }
   .kpi-sub {
     font-size: 13px;
+    margin-top: 1px;
   }
   .kpi-sub-muted {
     font-size: 11px;
-    line-height: 1.35;
+    line-height: 1.3;
+  }
+  .query-console-card {
+    margin-bottom: 14px;
   }
   .charts-grid {
     gap: 12px;
     margin-bottom: 14px;
   }
   .card {
-    padding: 16px 14px;
+    padding: 14px 13px;
     border-radius: 16px;
   }
   .card-header {
     flex-wrap: nowrap;
     align-items: flex-start;
     gap: 10px;
-    margin-bottom: 12px;
+    margin-bottom: 10px;
   }
   .card-header > div:first-child {
     flex: 1;
@@ -3219,12 +3250,40 @@ kbd {
     flex-shrink: 0;
   }
   .card-header.query-console-head {
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
   }
+  /* Progressive disclosure filter bar on mobile: single sleek search + Filter toggle row by default */
   .filter-toolbar {
-    padding: 10px;
+    padding: 8px;
     gap: 8px;
+    margin-bottom: 10px;
+  }
+  .filter-row-main {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .filter-row-main .search-box {
+    grid-column: 1 / 2;
+  }
+  .filter-toggle-desktop-label,
+  .adv-count-desktop {
+    display: none;
+  }
+  .filter-toggle-mobile-label {
+    display: inline;
+  }
+  .adv-count-mobile {
+    display: inline-grid;
+  }
+  .filter-toolbar:not(.is-mobile-expanded) .filter-primary-select {
+    display: none;
+  }
+  .filter-toolbar.is-mobile-expanded .filter-row-main {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filter-toolbar.is-mobile-expanded .filter-row-main .search-box {
+    grid-column: 1 / -1;
   }
   .filter-row-sub {
     gap: 8px;
@@ -3246,9 +3305,27 @@ kbd {
   .sort-group {
     margin-left: 0;
   }
+  .query-result-list {
+    gap: 9px;
+  }
   .query-item {
-    padding: 14px;
-    gap: 12px;
+    padding: 12px 13px;
+    gap: 10px;
+  }
+  .query-item-top {
+    gap: 5px;
+    margin-bottom: 5px;
+  }
+  .query-item-title {
+    font-size: 14.5px;
+    margin-bottom: 3px;
+  }
+  .query-item-desc {
+    display: none;
+  }
+  .query-item-progress {
+    padding-top: 9px;
+    gap: 6px;
   }
   .meta-log {
     max-width: 100%;
