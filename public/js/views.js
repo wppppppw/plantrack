@@ -154,7 +154,7 @@
       '<div class="filter-row-main">' +
       '<div class="search-box">' +
       '<span class="search-icon">' + ICONS.search + '</span>' +
-      '<input type="search" id="query-keyword" class="search-input" placeholder="搜索编号、计划名、备注或子任务… (按 / 聚焦)" value="' + esc(filters.keyword) + '" autocomplete="off" />' +
+      '<input type="search" id="query-keyword" class="search-input" placeholder="搜索计划、编号、备注或子任务…" value="' + esc(filters.keyword) + '" autocomplete="off" />' +
       '</div>' +
       '<select class="filter-select" data-filter="categoryId" aria-label="按分类筛选">' +
       '<option value="all">全部分类</option>' +
@@ -342,17 +342,17 @@
       '<div class="kpi-card' + (state.filters.status === 'in_progress' ? ' is-selected' : '') + '" data-action="quick-filter-status" data-status="in_progress" role="button" tabindex="0">' +
       '<span class="kpi-label">进行中计划</span>' +
       '<div class="kpi-value text-primary">' + analytics.inProgressCount + '</div>' +
-      '<div class="kpi-sub-muted">未开始 ' + analytics.notStartedCount + ' · 已暂停 ' + analytics.pausedCount + '</div>' +
+      '<div class="kpi-sub-muted">未开始 ' + analytics.notStartedCount + ' · 暂停 ' + analytics.pausedCount + '</div>' +
       '</div>' +
       '<div class="kpi-card' + (state.filters.risk === 'overdue' ? ' is-selected' : '') + '" data-action="quick-filter-risk" data-risk="overdue" role="button" tabindex="0">' +
       '<span class="kpi-label">已逾期计划</span>' +
       '<div class="kpi-value ' + (analytics.overdueCount > 0 ? 'text-danger' : 'text-success') + '">' + analytics.overdueCount + '</div>' +
-      '<div class="kpi-sub-muted">' + (analytics.overdueCount > 0 ? '点击快速定位逾期项' : '状态良好，暂无逾期') + '</div>' +
+      '<div class="kpi-sub-muted">' + (analytics.overdueCount > 0 ? '点击定位逾期' : '暂无逾期') + '</div>' +
       '</div>' +
       '<div class="kpi-card' + (state.filters.risk === 'soon_or_today' ? ' is-selected' : '') + '" data-action="quick-filter-risk" data-risk="soon_or_today" role="button" tabindex="0">' +
-      '<span class="kpi-label">3 天内到期（含今日）</span>' +
+      '<span class="kpi-label">3 天内到期</span>' +
       '<div class="kpi-value ' + (analytics.dueTodayCount + analytics.dueSoonCount > 0 ? 'text-warning' : 'text-muted') + '">' + (analytics.dueTodayCount + analytics.dueSoonCount) + '</div>' +
-      '<div class="kpi-sub-muted">今日到期 ' + analytics.dueTodayCount + ' · 未来 3 天 ' + analytics.dueSoonCount + '</div>' +
+      '<div class="kpi-sub-muted">今日 ' + analytics.dueTodayCount + ' · 近3天 ' + analytics.dueSoonCount + '</div>' +
       '</div>' +
       '</section>' +
       '<section class="charts-grid">' +
@@ -362,7 +362,7 @@
       '<h3>各分类进度对比</h3>' +
       '<p class="card-subtitle">点击任意分类可立即联动筛选下方计划</p>' +
       '</div>' +
-      '<button type="button" class="btn btn-xs btn-ghost" data-action="open-categories">管理分类</button>' +
+      '<button type="button" class="btn btn-xs btn-secondary" data-action="open-categories">管理分类</button>' +
       '</div>' +
       '<div id="category-chart-host">' +
       Charts.renderCategoryChart(analytics.categoryStats, state.filters.categoryId) +
